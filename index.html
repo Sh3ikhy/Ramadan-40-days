@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>40 Days to Ramadan</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#6b1230"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+body{margin:0;background:#fff;color:#2b1a20;font:16px/1.5 system-ui,sans-serif}
+header{background:#6b1230;color:#fff;padding:24px 16px}h1{margin:0;font:600 28px Georgia,serif}
+main,nav{max-width:640px;margin:auto;padding:12px 16px}
+input,textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:10px;margin:4px 0;border:1px solid #c9a9b4;border-radius:8px}
+button{background:#6b1230;color:#fff;cursor:pointer}nav{display:flex;gap:6px}
+label{display:flex;gap:10px;align-items:center;margin:10px 0}label input{width:22px;height:22px;accent-color:#1f6b4f}
+section{border-bottom:1px solid #eadde1;padding:8px 0 16px}
+.dots{display:flex;flex-wrap:wrap;gap:4px}.dots i{width:11px;height:11px;border-radius:50%;border:1px solid #6b1230}.dots i.on{background:#1f6b4f;border-color:#1f6b4f}
+</style></head><body>
+<header><h1>40 Days to Ramadan</h1><div id="sub">KCL ISoc</div></header><nav id="nav"></nav><main id="app">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const URL_="PASTE_SUPABASE_URL", KEY="PASTE_SUPABASE_ANON_KEY";
+const app=document.getElementById('app'),nav=document.getElementById('nav'),$=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>{const d=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London'}).format(new Date());return Math.round((Date.parse(d)-Date.parse('2026-12-30'))/864e5)+1};
+const dots=days=>'<div class="dots">'+Array.from({length:40},(_,i)=>`<i class="${days.includes(i+1)?'on':''}" title="Day ${i+1}"></i>`).join('')+'</div>';
+let db,me,tab='Today';
+const run=async q=>{const{data,error}=await q;if(error){alert(error.message);throw error}return data};
+function login(){nav.innerHTML='';app.innerHTML=`<input id="n" placeholder="Name (new accounts only)"><input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password (6+ characters)"><button id="in">Log in</button><button id="up">Create account</button>`;
+$('in').onclick=async()=>{await run(db.auth.signInWithPassword({email:$('e').value,password:$('p').value}));start()};
+$('up').onclick=async()=>{const d=await run(db.auth.signUp({email:$('e').value,password:$('p').value,options:{data:{name:$('n').value}}}));d.session?start():alert('Check your email, then log in.')}}
+async function start(){const{data:{session}}=await db.auth.getSession();if(!session)return login();
+me=await run(db.from('profiles').select('*').eq('id',session.user.id).single());show()}
+async function show(){const tabs=['Today','Everyone','Settings'].concat(me.is_admin?['Admin']:[]);
+nav.innerHTML=tabs.map(t=>`<button>${t}</button>`).join('');[...nav.children].forEach(b=>b.onclick=()=>{tab=b.textContent;show()});
+const t=today(),live=t>=1&&t<=40;$('sub').textContent=live?`Day ${t} of 40`:t<1?'Starts 30 December':'The 40 days have ended';
+if(tab=='Today'){const[task,done,acts,ad]=await Promise.all([run(db.from('tasks').select('*').eq('day',t).maybeSingle()),run(db.from('done').select('day').eq('user_id',me.id)),run(db.from('actions').select('*').order('id')),run(db.from('action_done').select('*'))]);
+const days=done.map(x=>x.day);
+app.innerHTML=`<section><h2>Today's action</h2>${live&&task?`<label><input type="checkbox" id="main" ${days.includes(t)?'checked':''}><b>${esc(task.title)}</b></label><p>Reference: ${esc(task.reference)}</p><p>Reward: ${esc(task.reward)}</p>`:'<p>No action to tick today.</p>'}${dots(days)}</section>
+<section><h2>My own daily actions</h2><p>Only you can see these.</p>${acts.map(a=>{const d=ad.filter(x=>x.action_id==a.id).map(x=>x.day);return`<label><input type="checkbox" data-a="${a.id}" ${d.includes(t)?'checked':''} ${live?'':'disabled'}>${esc(a.title)}</label>${dots(d)}<button data-del="${a.id}">Remove</button>`}).join('')}<input id="new" placeholder="e.g. Read one page of Quran"><button id="add">Add action</button></section>`;
+const tick=(el,table,row)=>el.onchange=async()=>{try{await run(el.checked?db.from(table).insert(row):db.from(table).delete().match(row))}finally{show()}};
+if($('main'))tick($('main'),'done',{user_id:me.id,day:t});
+app.querySelectorAll('[data-a]').forEach(el=>tick(el,'action_done',{user_id:me.id,action_id:+el.dataset.a,day:t}));
+app.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(confirm('Remove this action and its history?')){await run(db.from('actions').delete().eq('id',b.dataset.del));show()}});
+$('add').onclick=async()=>{if($('new').value.trim()){await run(db.from('actions').insert({title:$('new').value.trim()}));show()}}}
+if(tab=='Everyone'){const rows=await run(db.rpc('board'));app.innerHTML=rows.map(r=>`<section><b>${esc(r.name)}</b> ${r.days.length} of 40${dots(r.days)}</section>`).join('')}
+if(tab=='Settings'){app.innerHTML=`<input id="n" value="${esc(me.name)}"><label><input type="checkbox" id="an" ${me.anonymous?'checked':''}>Show me as anonymous</label><button id="save">Save</button><button id="out">Log out</button>`;
+$('save').onclick=async()=>{const v={name:$('n').value,anonymous:$('an').checked};await run(db.from('profiles').update(v).eq('id',me.id));Object.assign(me,v);alert('Saved')};
+$('out').onclick=async()=>{await db.auth.signOut();tab='Today';login()}}
+if(tab=='Admin'){const all=await run(db.from('tasks').select('*').order('day'));
+app.innerHTML=`<p>One line per day: day | action | reference | reward</p><input type="file" id="f" accept=".txt,.csv"><textarea id="bulk" rows="14">${esc(all.map(x=>[x.day,x.title,x.reference,x.reward].join(' | ')).join('\n'))}</textarea><button id="save">Save actions</button>`;
+$('f').onchange=async e=>$('bulk').value=await e.target.files[0].text();
+$('save').onclick=async()=>{const rows=$('bulk').value.split('\n').filter(l=>l.trim()).map(l=>{const[d,title,reference,reward]=l.split('|').map(s=>s.trim());return{day:+d,title,reference:reference||'',reward:reward||''}});await run(db.from('tasks').upsert(rows));alert('Saved '+rows.length+' days')}}}
+if(URL_.startsWith('PASTE'))app.textContent='Almost ready: the database has not been connected yet.';else{db=supabase.createClient(URL_,KEY);start()}
+</script></body></html>
